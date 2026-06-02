@@ -1,0 +1,26 @@
+[package]
+name = "nasa-mirror-api"
+version = "0.2.0"
+edition = "2021"
+authors = ["NASA Mirror API Team"]
+description = "Cloudflare Workers proxy to NASA official APIs (APOD + NeoWs) with IP rate limiting, D1 caching, and SSRF protection"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+worker = { version = "0.3.4", features = ["d1"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde", "wasmbind"] }
+url = "2.5"
+getrandom = { version = "0.2", features = ["js"] }
+ahash = "=0.8.11"
+console_error_panic_hook = "0.1"
+wasm-bindgen = "=0.2.105"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

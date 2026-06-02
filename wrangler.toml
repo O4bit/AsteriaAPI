@@ -1,0 +1,31 @@
+name = "nasamirrorapi"
+main = "build/worker/shim.mjs"
+compatibility_date = "2024-03-03"
+
+[build]
+command = "worker-build --release"
+
+[[d1_databases]]
+binding = "nasa_mirror_db"
+database_name = "nasa_mirror_db"
+database_id = "3aa28f3b-41f1-4b46-b239-ff6d12ed11a9"
+
+[observability]
+enabled = false
+head_sampling_rate = 1
+
+  [observability.logs]
+  enabled = true
+  head_sampling_rate = 1
+  persist = true
+  invocation_logs = true
+
+  [observability.traces]
+  enabled = false
+  persist = true
+  head_sampling_rate = 1
+
+# Cron removed in v2: the previous hourly job refreshed scraped APOD pages.
+# The v2 proxy is on-demand with a D1 response cache — no cron required.
+# NASA_API_KEY must be configured as a secret:
+#   wrangler secret put NASA_API_KEY
