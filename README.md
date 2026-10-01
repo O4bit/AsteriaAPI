@@ -5,11 +5,11 @@ A Cloudflare Workers proxy to [NASA's open APIs](https://api.nasa.gov/) — APOD
 ## Features
 
 - **Rust + WASM** on Cloudflare Workers (`workers-rs`)
-- **NASA API proxy** — APOD (today, by date, date range) and NeoWs asteroid feed
-- **Server-side API key** — clients never see the NASA key
+- **APOD proxy** — fetches from NASA's WordPress API (`science.nasa.gov/wp-json/wp/v2/apod-basic`) — no API key required for APOD
+- **NeoWs proxy** — near-Earth asteroid feed via `api.nasa.gov` with server-side API key injection
 - **Per-IP rate limiting** — 100 requests/hour, enforced before upstream calls
 - **D1 response cache** — reduces upstream traffic, 30-minute TTL
-- **SSRF protection** — hard-coded allowlist, defense-in-depth URL validation
+- **SSRF protection** — hard-coded allowlists for `science.nasa.gov` and `api.nasa.gov`
 - **Retry with backoff** — transient upstream failures are retried automatically
 - **Structured errors** — consistent `{ code, message }` JSON on every failure
 

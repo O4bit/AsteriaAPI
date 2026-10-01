@@ -1,27 +1,37 @@
 //! Data models for the NASA proxy API.
 //!
-//! `AstronomyPicture` and `NeoFeedResponse` mirror NASA's native JSON shapes
-//! so existing clients can deserialize without changes. Error responses use
-//! `ApiError` as the single JSON error contract.
+//! `AstronomyPicture` mirrors NASA's new WordPress-based APOD API shape
+//! (`science.nasa.gov/wp-json/wp/v2/apod-basic`). `NeoFeedResponse` mirrors
+//! `api.nasa.gov/neo/rest/v1/feed`. Error responses use `ApiError` as the
+//! single JSON error contract.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// Mirrors the NASA WordPress APOD API response shape.
+/// Note: `url` is a permalink, not a direct image URL. Use `hdurl` for the image.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AstronomyPicture {
     pub date: String,
+    pub title: String,
+    /// HTML explanation text.
     pub explanation: String,
+    pub media_type: String,
+    /// Direct HD image URL (from assets.science.nasa.gov).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hdurl: Option<String>,
-    pub media_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub service_version: Option<String>,
-    pub title: String,
+    /// Permalink to the APOD article page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copyright: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permalink: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumbnail_url: Option<String>,
 }

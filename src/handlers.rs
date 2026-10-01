@@ -1,24 +1,21 @@
 //! HTTP handlers for `/v2/nasa/...`.
 //!
 //! Each handler validates query parameters, applies the IP rate limit,
-//! calls `NasaClient`, and returns JSON (success payload or `ApiError`).
+//! calls the appropriate upstream client, and returns JSON (success or `ApiError`).
 
-use crate::models::{ApiError, AstronomyPicture, NeoFeedResponse};
-use crate::nasa::{NasaClient, DEFAULT_CACHE_TTL_SECS};
+use crate::models::{ApiError, NeoFeedResponse};
+use crate::nasa::{ApodClient, NasaClient, DEFAULT_CACHE_TTL_SECS};
 use crate::ratelimit;
 use chrono::NaiveDate;
 use serde_json::json;
 use worker::{Request, Response, Result as WorkerResult, RouteContext};
 
-const APOD_PATH: &str = "/planetary/apod";
 const NEOWS_FEED_PATH: &str = "/neo/rest/v1/feed";
 
 pub async fn apod_today(req: Request, ctx: RouteContext<()>) -> WorkerResult<Response> {
-    run(req, ctx, |env, _req| async move {
-        let client = NasaClient::from_env(&env)?;
-        client
-            .get_json::<AstronomyPicture>(APOD_PATH, &[], DEFAULT_CACHE_TTL_SECS)
-            .await
+    run(req, ctx, |env, req| async move {
+        deny_extra_params(&req, &[])?;
+        ApodClient::get_today(&env).await
     })
     .await
 }
@@ -28,15 +25,7 @@ pub async fn apod_by_date(req: Request, ctx: RouteContext<()>) -> WorkerResult<R
         let date = require_query(&req, "date")?;
         validate_date(&date)?;
         deny_extra_params(&req, &["date"])?;
-
-        let client = NasaClient::from_env(&env)?;
-        client
-            .get_json::<AstronomyPicture>(
-                APOD_PATH,
-                &[("date", date)],
-                DEFAULT_CACHE_TTL_SECS,
-            )
-            .await
+        ApodClient::get_by_date(&env, &date).await
     })
     .await
 }
@@ -59,14 +48,7 @@ pub async fn apod_range(req: Request, ctx: RouteContext<()>) -> WorkerResult<Res
             ));
         }
 
-        let client = NasaClient::from_env(&env)?;
-        client
-            .get_json::<Vec<AstronomyPicture>>(
-                APOD_PATH,
-                &[("start_date", start), ("end_date", end)],
-                DEFAULT_CACHE_TTL_SECS,
-            )
-            .await
+        ApodClient::get_range(&env, &start, &end).await
     })
     .await
 }
@@ -154,7 +136,7 @@ where
 }
 
 fn error_response(err: ApiError, status: u16) -> WorkerResult<Response> {
-    let mut resp = Response::from_json(&err)?;
+    let resp = Response::from_json(&err)?;
     let resp = resp.with_status(status);
     Ok(resp)
 }
