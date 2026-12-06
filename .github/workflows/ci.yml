@@ -13,7 +13,7 @@ on:
         default: 'false'
 
 env:
-  RUST_VERSION: '1.70'
+  RUST_VERSION: 'stable'
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -132,7 +132,7 @@ jobs:
           key: ${{ runner.os }}-cargo-audit-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        run: cargo install cargo-audit --locked --force
 
       - name: Run security audit
         run: cargo audit

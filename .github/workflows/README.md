@@ -121,7 +121,7 @@ gh workflow run ci.yml -f deploy=true
 Edit the `RUST_VERSION` environment variable in `ci.yml`:
 ```yaml
 env:
-  RUST_VERSION: '1.75'  # Change to desired version
+  RUST_VERSION: 'stable'  # Pin a version only when required
 ```
 
 ### Change Node.js Version
