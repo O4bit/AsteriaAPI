@@ -1,6 +1,6 @@
 # GitHub Actions CI/CD
 
-This directory contains the CI/CD pipeline configuration for the NASA Mirror API.
+This directory contains the CI/CD pipeline configuration for the AsteriaAPI.
 
 ## Workflows
 
@@ -159,7 +159,7 @@ if: |
 
 Add to README.md:
 ```markdown
-[![CI](https://github.com/yourusername/nasa-mirror-api/workflows/CI/badge.svg)](https://github.com/yourusername/nasa-mirror-api/actions)
+[![CI](https://github.com/O4bit/AsteriaAPI/workflows/CI/badge.svg)](https://github.com/O4bit/AsteriaAPI/actions)
 ```
 
 ## Troubleshooting

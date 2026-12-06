@@ -5,8 +5,8 @@ Thanks for your interest in contributing! Here's what you need to know.
 ## Getting Started
 
 ```bash
-git clone https://github.com/o4s/NASA-API-Proxy.git
-cd NASA-API-Proxy
+git clone https://github.com/O4bit/AsteriaAPI.git
+cd AsteriaAPI
 git checkout -b feature/your-feature
 
 npm install

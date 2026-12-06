@@ -39,7 +39,10 @@ pub async fn apod_range(req: Request, ctx: RouteContext<()>) -> WorkerResult<Res
         deny_extra_params(&req, &["start_date", "end_date"])?;
 
         if end_d < start_d {
-            return Err(ApiError::new("invalid_request", "end_date must be >= start_date."));
+            return Err(ApiError::new(
+                "invalid_request",
+                "end_date must be >= start_date.",
+            ));
         }
         if (end_d - start_d).num_days() > 30 {
             return Err(ApiError::new(
@@ -62,7 +65,10 @@ pub async fn neows_feed(req: Request, ctx: RouteContext<()>) -> WorkerResult<Res
         deny_extra_params(&req, &["start_date", "end_date"])?;
 
         if end_d < start_d {
-            return Err(ApiError::new("invalid_request", "end_date must be >= start_date."));
+            return Err(ApiError::new(
+                "invalid_request",
+                "end_date must be >= start_date.",
+            ));
         }
         if (end_d - start_d).num_days() > 7 {
             return Err(ApiError::new(
@@ -84,17 +90,58 @@ pub async fn neows_feed(req: Request, ctx: RouteContext<()>) -> WorkerResult<Res
 }
 
 pub async fn health(_req: Request, _ctx: RouteContext<()>) -> WorkerResult<Response> {
-    Response::from_json(&json!({ "status": "ok", "service": "nasa-mirror-api", "version": "v2" }))
+    Response::from_json(&json!({ "status": "ok", "service": "AsteriaAPI", "version": "v2" }))
+}
+
+pub async fn stats(req: Request, ctx: RouteContext<()>) -> WorkerResult<Response> {
+    let configured_token = ctx
+        .env
+        .secret("ADMIN_TOKEN")
+        .or_else(|_| ctx.env.var("ADMIN_TOKEN"))
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+
+    if configured_token.is_empty() {
+        return error_response(
+            ApiError::new("service_misconfigured", "ADMIN_TOKEN is not configured."),
+            500,
+        );
+    }
+
+    let auth_header = req
+        .headers()
+        .get("authorization")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let bearer_token = auth_header
+        .strip_prefix("Bearer ")
+        .map(|s| s.trim())
+        .unwrap_or("");
+
+    if bearer_token != configured_token {
+        return error_response(
+            ApiError::new("unauthorized", "Valid admin token required."),
+            401,
+        );
+    }
+
+    match ratelimit::stats(&ctx.env).await {
+        Ok(data) => {
+            let mut resp = Response::from_json(&data)?;
+            let headers = resp.headers_mut();
+            let _ = headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+            let _ = headers.set("X-Content-Type-Options", "nosniff");
+            Ok(resp)
+        }
+        Err(e) => error_response(e, 500),
+    }
 }
 
 // --- Request pipeline ---
 
 /// Runs the standard pipeline: extract IP → rate limit → handler → JSON response.
-async fn run<F, Fut, T>(
-    req: Request,
-    ctx: RouteContext<()>,
-    handler: F,
-) -> WorkerResult<Response>
+async fn run<F, Fut, T>(req: Request, ctx: RouteContext<()>, handler: F) -> WorkerResult<Response>
 where
     F: FnOnce(worker::Env, Request) -> Fut,
     Fut: std::future::Future<Output = Result<T, ApiError>>,
@@ -104,7 +151,9 @@ where
 
     match ratelimit::check(&ctx.env, &ip).await {
         ratelimit::Outcome::Allowed => {}
-        ratelimit::Outcome::Limited { retry_after_seconds } => {
+        ratelimit::Outcome::Limited {
+            retry_after_seconds,
+        } => {
             return error_response(
                 ApiError::new("rate_limit_exceeded", "Rate limit exceeded (100/hour).")
                     .with_retry(retry_after_seconds),
@@ -128,8 +177,17 @@ where
             Ok(resp)
         }
         Err(e) => {
-            worker::console_error!("Handler failed: code={}, message={}", e.code, e.message);
             let status = status_for(e.code);
+            if status >= 500 {
+                worker::console_error!("Handler failed: code={}, message={}", e.code, e.message);
+            } else {
+                worker::console_warn!(
+                    "Handler client response: code={}, status={}, message={}",
+                    e.code,
+                    status,
+                    e.message
+                );
+            }
             error_response(e, status)
         }
     }
@@ -143,6 +201,7 @@ fn error_response(err: ApiError, status: u16) -> WorkerResult<Response> {
 
 fn status_for(code: &str) -> u16 {
     match code {
+        "not_found" => 404,
         "invalid_request" => 400,
         "unauthorized" => 401,
         "rate_limit_exceeded" => 429,
@@ -158,15 +217,24 @@ fn status_for(code: &str) -> u16 {
 // --- Param validation ---
 
 fn require_query(req: &Request, name: &str) -> Result<String, ApiError> {
-    let url = req.url().map_err(|_| ApiError::new("invalid_request", "Invalid URL."))?;
+    let url = req
+        .url()
+        .map_err(|_| ApiError::new("invalid_request", "Invalid URL."))?;
     url.query_pairs()
         .find(|(k, _)| k == name)
         .map(|(_, v)| v.into_owned())
-        .ok_or_else(|| ApiError::new("invalid_request", format!("Missing query parameter: {name}")))
+        .ok_or_else(|| {
+            ApiError::new(
+                "invalid_request",
+                format!("Missing query parameter: {name}"),
+            )
+        })
 }
 
 fn deny_extra_params(req: &Request, allowed: &[&str]) -> Result<(), ApiError> {
-    let url = req.url().map_err(|_| ApiError::new("invalid_request", "Invalid URL."))?;
+    let url = req
+        .url()
+        .map_err(|_| ApiError::new("invalid_request", "Invalid URL."))?;
     for (k, _) in url.query_pairs() {
         if !allowed.iter().any(|a| *a == k) {
             return Err(ApiError::new(
@@ -188,7 +256,10 @@ fn validate_date(s: &str) -> Result<NaiveDate, ApiError> {
     let min = NaiveDate::from_ymd_opt(1995, 6, 16).unwrap();
     let max = chrono::Utc::now().date_naive() + chrono::Duration::days(1);
     if d < min || d > max {
-        return Err(ApiError::new("invalid_request", "Date out of supported range."));
+        return Err(ApiError::new(
+            "invalid_request",
+            "Date out of supported range.",
+        ));
     }
     Ok(d)
 }

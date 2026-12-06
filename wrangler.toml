@@ -1,3 +1,4 @@
+# Keep the existing production Worker name to preserve its domain binding.
 name = "nasamirrorapi"
 main = "build/worker/shim.mjs"
 compatibility_date = "2024-03-03"
@@ -11,8 +12,9 @@ database_name = "nasa_mirror_db"
 database_id = "3aa28f3b-41f1-4b46-b239-ff6d12ed11a9"
 
 [observability]
-enabled = false
+enabled = true
 head_sampling_rate = 1
+redact_query_string = false
 
   [observability.logs]
   enabled = true
@@ -21,9 +23,12 @@ head_sampling_rate = 1
   invocation_logs = true
 
   [observability.traces]
-  enabled = false
+  enabled = true
   persist = true
   head_sampling_rate = 1
+
+  [observability.issues]
+  enabled = true
 
 # Cron removed in v2: the previous hourly job refreshed scraped APOD pages.
 # The v2 proxy is on-demand with a D1 response cache — no cron required.

@@ -1,7 +1,7 @@
 {
-  "name": "nasa-mirror-api",
+  "name": "asteria-api",
   "version": "0.2.1",
-  "description": "Cloudflare Workers proxy to NASA APIs (APOD + NeoWs)",
+  "description": "AsteriaAPI NASA APOD and NeoWs proxy",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
@@ -10,6 +10,6 @@
     "test": "cargo test"
   },
   "devDependencies": {
-    "wrangler": "^4.70.0"
+    "wrangler": "^4.159.0"
   }
 }

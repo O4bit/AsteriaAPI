@@ -35,7 +35,7 @@ impl ApodClient {
     /// GET today's APOD. Returns the first element from the array response.
     pub async fn get_today(env: &Env) -> Result<crate::models::AstronomyPicture, ApiError> {
         let url = format!("{APOD_SCHEME}://{APOD_HOST}{APOD_BASE_PATH}");
-        let cache_key = format!("apod:today:{}", chrono::Utc::now().date_naive());
+        let cache_key = format!("apod:today:v2:{}", chrono::Utc::now().date_naive());
         fetch_apod_first(env, &url, &cache_key).await
     }
 
@@ -44,9 +44,14 @@ impl ApodClient {
         env: &Env,
         date: &str,
     ) -> Result<crate::models::AstronomyPicture, ApiError> {
-        let url = format!("{APOD_SCHEME}://{APOD_HOST}{APOD_BASE_PATH}?date={date}");
-        let cache_key = format!("apod:date:{date}");
-        fetch_apod_first(env, &url, &cache_key).await
+        let code = date_to_apod_code(date)?;
+        let url = format!("{APOD_SCHEME}://{APOD_HOST}{APOD_BASE_PATH}/{code}");
+        let cache_key = format!("apod:date:v2:{date}");
+        let mut entry = fetch_apod_single(env, &url, &cache_key).await?;
+        if entry.date.trim().is_empty() {
+            entry.date = date.to_string();
+        }
+        Ok(entry)
     }
 
     /// GET APOD entries for a date range. Returns a `Vec` (may span multiple days).
@@ -55,12 +60,62 @@ impl ApodClient {
         start_date: &str,
         end_date: &str,
     ) -> Result<Vec<crate::models::AstronomyPicture>, ApiError> {
-        let url = format!(
-            "{APOD_SCHEME}://{APOD_HOST}{APOD_BASE_PATH}?start_date={start_date}&end_date={end_date}"
-        );
-        let cache_key = format!("apod:range:{start_date}:{end_date}");
-        fetch_apod_array(env, &url, &cache_key).await
+        if start_date == end_date {
+            let single = Self::get_by_date(env, start_date).await?;
+            return Ok(vec![single]);
+        }
+
+        let url = format!("{APOD_SCHEME}://{APOD_HOST}{APOD_BASE_PATH}");
+        let cache_key = format!("apod:feed:v2:{}", chrono::Utc::now().date_naive());
+        let feed = fetch_apod_array(env, &url, &cache_key).await?;
+        let filtered: Vec<crate::models::AstronomyPicture> = feed
+            .into_iter()
+            .filter(|item| item.date.as_str() >= start_date && item.date.as_str() <= end_date)
+            .collect();
+
+        if !filtered.is_empty() {
+            return Ok(filtered);
+        }
+
+        let first = Self::get_by_date(env, start_date).await?;
+        if let Ok(last) = Self::get_by_date(env, end_date).await {
+            Ok(vec![first, last])
+        } else {
+            Ok(vec![first])
+        }
     }
+}
+
+/// Fetch an APOD URL that returns a single JSON object.
+async fn fetch_apod_single(
+    env: &Env,
+    url: &str,
+    cache_key: &str,
+) -> Result<crate::models::AstronomyPicture, ApiError> {
+    let parsed =
+        url::Url::parse(url).map_err(|_| ApiError::new("internal", "Invalid upstream URL."))?;
+    if parsed.scheme() != APOD_SCHEME || parsed.host_str() != Some(APOD_HOST) {
+        return Err(ApiError::new("internal", "Upstream host rejected."));
+    }
+
+    let mut entry = if let Some(body) = cache_get(env, cache_key).await {
+        serde_json::from_str::<crate::models::AstronomyPicture>(&body).ok()
+    } else {
+        None
+    };
+
+    if entry.is_none() {
+        let body = fetch_with_retry(url).await?;
+        let parsed_entry: crate::models::AstronomyPicture = serde_json::from_str(&body)
+            .map_err(|_| ApiError::new("upstream_invalid", "Upstream returned malformed data."))?;
+        let _ = cache_put(env, cache_key, &body, DEFAULT_CACHE_TTL_SECS * 48).await;
+        entry = Some(parsed_entry);
+    }
+
+    let mut resolved = entry
+        .ok_or_else(|| ApiError::new("invalid_request", "No APOD entry found for that date."))?;
+    adapt_entry(&mut resolved);
+    Ok(resolved)
 }
 
 /// Fetch an APOD URL that returns an array and return the first element.
@@ -69,8 +124,11 @@ async fn fetch_apod_first(
     url: &str,
     cache_key: &str,
 ) -> Result<crate::models::AstronomyPicture, ApiError> {
-    let mut entries = fetch_apod_array(env, url, cache_key).await?;
-    entries.into_iter().next().ok_or_else(|| ApiError::new("invalid_request", "No APOD entry found for that date."))
+    let entries = fetch_apod_array(env, url, cache_key).await?;
+    entries
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::new("invalid_request", "No APOD entry found for that date."))
 }
 
 /// Fetch an APOD URL that returns an array of entries.
@@ -79,9 +137,8 @@ async fn fetch_apod_array(
     url: &str,
     cache_key: &str,
 ) -> Result<Vec<crate::models::AstronomyPicture>, ApiError> {
-    // Validate: only science.nasa.gov is allowed.
-    let parsed = url::Url::parse(url)
-        .map_err(|_| ApiError::new("internal", "Invalid upstream URL."))?;
+    let parsed =
+        url::Url::parse(url).map_err(|_| ApiError::new("internal", "Invalid upstream URL."))?;
     if parsed.scheme() != APOD_SCHEME || parsed.host_str() != Some(APOD_HOST) {
         return Err(ApiError::new("internal", "Upstream host rejected."));
     }
@@ -99,15 +156,123 @@ async fn fetch_apod_array(
         let _ = cache_put(env, cache_key, &body, DEFAULT_CACHE_TTL_SECS).await;
     }
 
-    // Adapt WordPress API to standard APOD contract
     for entry in &mut entries {
-        entry.explanation = strip_html(&entry.explanation);
-        if let Some(hd) = &entry.hdurl {
-            entry.url = Some(hd.clone());
-        }
+        adapt_entry(entry);
     }
 
     Ok(entries)
+}
+
+fn adapt_entry(entry: &mut crate::models::AstronomyPicture) {
+    entry.explanation = strip_html(&entry.explanation);
+
+    let extracted_media = entry
+        .basic_html
+        .as_deref()
+        .and_then(extract_media_from_html);
+
+    let raw_hd = entry
+        .hdurl
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.contains("news-thumbnail.png"))
+        .map(normalize_media_url);
+
+    let raw_url = entry
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.contains("science.nasa.gov/image-article/"))
+        .map(normalize_media_url);
+
+    if entry.media_type.eq_ignore_ascii_case("video") {
+        let video_url = extracted_media.or(raw_url).or_else(|| raw_hd.clone());
+        entry.url = video_url;
+        if entry
+            .thumbnail_url
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .is_empty()
+        {
+            entry.thumbnail_url = raw_hd.clone();
+        }
+        if entry.thumbnail.as_deref().unwrap_or("").trim().is_empty() {
+            entry.thumbnail = entry.thumbnail_url.clone();
+        }
+        entry.hdurl = raw_hd;
+    } else {
+        let best_image = raw_hd.clone().or(raw_url).or(extracted_media);
+        entry.url = best_image.clone();
+        entry.hdurl = raw_hd.or(best_image);
+    }
+
+    entry.basic_html = None;
+}
+
+fn extract_media_from_html(html: &str) -> Option<String> {
+    for tag in ["<source", "<iframe", "<embed", "<video", "<img"] {
+        let mut search_from = 0;
+        while let Some(tag_pos) = html[search_from..].find(tag) {
+            let start = search_from + tag_pos;
+            let rest = &html[start..];
+            let end = rest.find('>').unwrap_or(rest.len());
+            let tag_slice = &rest[..end];
+            if let Some(src) = extract_attr(tag_slice, "src") {
+                let normalized = normalize_media_url(&src);
+                if !normalized.is_empty() {
+                    return Some(normalized);
+                }
+            }
+            search_from = start + tag.len();
+        }
+    }
+    None
+}
+
+fn extract_attr(tag_slice: &str, attr_name: &str) -> Option<String> {
+    let pattern_double = format!("{}=\"", attr_name);
+    if let Some(idx) = tag_slice.find(&pattern_double) {
+        let after = &tag_slice[idx + pattern_double.len()..];
+        if let Some(end_idx) = after.find('"') {
+            return Some(after[..end_idx].trim().to_string());
+        }
+    }
+    let pattern_single = format!("{}='", attr_name);
+    if let Some(idx) = tag_slice.find(&pattern_single) {
+        let after = &tag_slice[idx + pattern_single.len()..];
+        if let Some(end_idx) = after.find('\'') {
+            return Some(after[..end_idx].trim().to_string());
+        }
+    }
+    None
+}
+
+fn normalize_media_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with("//") {
+        format!("https:{}", trimmed)
+    } else if trimmed.starts_with('/') {
+        format!("https://science.nasa.gov{}", trimmed)
+    } else if trimmed.starts_with("http://") {
+        format!("https://{}", &trimmed[7..])
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn date_to_apod_code(date: &str) -> Result<String, ApiError> {
+    let parts: Vec<&str> = date.trim().split('-').collect();
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
+        return Err(ApiError::new(
+            "invalid_request",
+            "Invalid date format. Expected YYYY-MM-DD.",
+        ));
+    }
+    Ok(format!("{}{}{}", &parts[0][2..4], parts[1], parts[2]))
 }
 
 fn strip_html(input: &str) -> String {
@@ -123,19 +288,19 @@ fn strip_html(input: &str) -> String {
         }
     }
     out.replace("&quot;", "\"")
-       .replace("&amp;", "&")
-       .replace("&lt;", "<")
-       .replace("&gt;", ">")
-       .replace("&#8217;", "'")
-       .replace("&#8220;", "\"")
-       .replace("&#8221;", "\"")
-       .replace("&#8211;", "-")
-       .replace("&#8212;", "--")
-       .replace("&nbsp;", " ")
-       .replace("\r\n", "\n")
-       .trim().to_string()
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&#8217;", "'")
+        .replace("&#8220;", "\"")
+        .replace("&#8221;", "\"")
+        .replace("&#8211;", "-")
+        .replace("&#8212;", "--")
+        .replace("&nbsp;", " ")
+        .replace("\r\n", "\n")
+        .trim()
+        .to_string()
 }
-
 
 // --- NeoWs client -------------------------------------------------------
 
@@ -153,7 +318,10 @@ impl<'a> NasaClient<'a> {
             .map_err(|_| ApiError::new("service_misconfigured", "Service is not configured."))?;
 
         if api_key.is_empty() {
-            return Err(ApiError::new("service_misconfigured", "Service is not configured."));
+            return Err(ApiError::new(
+                "service_misconfigured",
+                "Service is not configured.",
+            ));
         }
 
         Ok(Self { env, api_key })
@@ -231,12 +399,31 @@ async fn fetch_with_retry(url: &str) -> Result<String, ApiError> {
                 console_warn!("upstream retryable status={status} attempt={attempt}");
             }
             Ok(FetchOutcome::Fatal(status)) => {
-                worker::console_error!("NASA Upstream Fatal Error: status={}", status);
-                return Err(match status {
-                    400 | 404 | 422 => ApiError::new("invalid_request", "Invalid upstream request."),
-                    401 | 403 => ApiError::new("unauthorized", "Upstream authentication failed (check NASA_API_KEY)."),
-                    _ => ApiError::new("upstream_unavailable", format!("Upstream returned fatal status: {status}")),
-                });
+                if status == 404 {
+                    worker::console_warn!("NASA Upstream resource not found (404)");
+                    return Err(ApiError::new(
+                        "not_found",
+                        "NASA upstream resource not found.",
+                    ));
+                } else if status == 400 || status == 422 {
+                    worker::console_warn!("NASA Upstream invalid request: status={}", status);
+                    return Err(ApiError::new(
+                        "invalid_request",
+                        "Invalid upstream request.",
+                    ));
+                } else {
+                    worker::console_error!("NASA Upstream Fatal Error: status={}", status);
+                    return Err(match status {
+                        401 | 403 => ApiError::new(
+                            "unauthorized",
+                            "Upstream authentication failed (check NASA_API_KEY).",
+                        ),
+                        _ => ApiError::new(
+                            "upstream_unavailable",
+                            format!("Upstream returned fatal status: {status}"),
+                        ),
+                    });
+                }
             }
             Err(e) => {
                 last_err = ApiError::new("upstream_unavailable", "NASA service is unavailable.");
@@ -259,7 +446,7 @@ enum FetchOutcome {
 async fn fetch_once(url: &str) -> Result<FetchOutcome, String> {
     let mut headers = Headers::new();
     let _ = headers.set("Accept", "application/json");
-    let _ = headers.set("User-Agent", "asteria-nasa-proxy/0.3");
+    let _ = headers.set("User-Agent", "AsteriaAPI/0.3");
 
     let mut init = RequestInit::new();
     init.with_method(Method::Get).with_headers(headers);
@@ -268,7 +455,10 @@ async fn fetch_once(url: &str) -> Result<FetchOutcome, String> {
 
     let _ = UPSTREAM_TIMEOUT; // documented for future native-runtime parity
 
-    let mut resp = Fetch::Request(req).send().await.map_err(|e| e.to_string())?;
+    let mut resp = Fetch::Request(req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     let status = resp.status_code();
 
     if (200..300).contains(&status) {

@@ -196,7 +196,7 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '✅ Deployed to Cloudflare Workers!\n\n🔗 Preview: https://nasa-mirror-api.yourusername.workers.dev'
+              body: '✅ Deployed to Cloudflare Workers!\n\n🔗 Preview: https://nasamirrorapi.yourusername.workers.dev'
             })
 
   # Optional: notify on failures

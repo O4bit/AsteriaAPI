@@ -1,12 +1,3 @@
-//! Cloudflare Workers entry point for the NASA proxy API (v2).
-//!
-//! Routes:
-//!   GET /v2/healthz                              → health check
-//!   GET /v2/nasa/apod/today                      → today's APOD
-//!   GET /v2/nasa/apod?date=YYYY-MM-DD            → APOD by date
-//!   GET /v2/nasa/apod/range?start_date&end_date  → APOD date range
-//!   GET /v2/nasa/neows/feed?start_date&end_date  → NeoWs asteroid feed
-
 mod handlers;
 mod models;
 mod nasa;
@@ -20,6 +11,8 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
 
     Router::new()
         .get_async("/v2/healthz", handlers::health)
+        .get_async("/v2/admin/stats", handlers::stats)
+        .get_async("/v2/stats", handlers::stats)
         .get_async("/v2/nasa/apod/today", handlers::apod_today)
         .get_async("/v2/nasa/apod", handlers::apod_by_date)
         .get_async("/v2/nasa/apod/range", handlers::apod_range)

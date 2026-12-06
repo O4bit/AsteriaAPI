@@ -1,9 +1,9 @@
 [package]
-name = "nasa-mirror-api"
+name = "asteria-api"
 version = "0.2.1"
 edition = "2021"
-authors = ["NASA Mirror API Team"]
-description = "Cloudflare Workers proxy to NASA official APIs (APOD + NeoWs) with IP rate limiting, D1 caching, and SSRF protection"
+authors = ["AsteriaAPI Contributors"]
+description = "Cloudflare Workers proxy to NASA APIs (APOD + NeoWs) with IP rate limiting, D1 caching, and SSRF protection"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
