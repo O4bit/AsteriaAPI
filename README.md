@@ -20,7 +20,7 @@ Requirements: Rust, the `wasm32-unknown-unknown` target, Node.js, Wrangler, and 
 git clone https://github.com/O4bit/AsteriaAPI.git
 cd AsteriaAPI
 npm install
-cargo install worker-build
+cargo install worker-build --version 0.1.5
 rustup target add wasm32-unknown-unknown
 npm run dev
 ```
