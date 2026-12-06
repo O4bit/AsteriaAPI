@@ -7,7 +7,6 @@ const WINDOW_SECONDS: i64 = 3600;
 pub enum Outcome {
     Allowed,
     Limited { retry_after_seconds: u64 },
-    Unavailable,
 }
 
 pub async fn check(env: &Env, ip: &str) -> Outcome {
