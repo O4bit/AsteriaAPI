@@ -160,12 +160,6 @@ where
                 429,
             );
         }
-        ratelimit::Outcome::Unavailable => {
-            return error_response(
-                ApiError::new("service_unavailable", "Service temporarily unavailable."),
-                503,
-            );
-        }
     }
 
     match handler(ctx.env, req).await {

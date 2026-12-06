@@ -257,8 +257,8 @@ fn normalize_media_url(raw: &str) -> String {
         format!("https:{}", trimmed)
     } else if trimmed.starts_with('/') {
         format!("https://science.nasa.gov{}", trimmed)
-    } else if trimmed.starts_with("http://") {
-        format!("https://{}", &trimmed[7..])
+    } else if let Some(stripped) = trimmed.strip_prefix("http://") {
+        format!("https://{}", stripped)
     } else {
         trimmed.to_string()
     }
