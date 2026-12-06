@@ -94,7 +94,7 @@ jobs:
         run: npm ci
 
       - name: Install worker-build
-        run: cargo install worker-build --version 0.1.5 --locked --force
+        run: cargo install worker-build --version 0.1.14 --locked --force
 
       - name: Build worker (release)
         run: worker-build --release
@@ -176,7 +176,7 @@ jobs:
         run: npm ci
 
       - name: Install worker-build
-        run: cargo install worker-build --locked
+        run: cargo install worker-build --version 0.1.14 --locked --force
 
       - name: Build worker (release)
         run: worker-build --release

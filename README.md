@@ -1,6 +1,6 @@
 # AsteriaAPI
 
-A Rust and WebAssembly Cloudflare Worker that provides Asteria with a cached, rate-limited proxy for NASA APOD and NeoWs data. NASA credentials stay server-side.
+A cached, rate-limited Cloudflare Worker proxy for NASA APOD and NeoWs data. NASA credentials stay server-side.
 
 ## Endpoints
 
@@ -12,28 +12,27 @@ A Rust and WebAssembly Cloudflare Worker that provides Asteria with a cached, ra
 | `GET /v2/nasa/apod/range?start_date=…&end_date=…` | APOD entries (up to 30 days) |
 | `GET /v2/nasa/neows/feed?start_date=…&end_date=…` | Near-Earth asteroid feed (up to 7 days) |
 
-## Run locally
+## Develop and deploy
 
-Requirements: Rust, the `wasm32-unknown-unknown` target, Node.js, Wrangler, and a Cloudflare D1 database.
+Requires Rust with the `wasm32-unknown-unknown` target, Node.js, npm, and a Cloudflare D1 database.
 
 ```bash
 git clone https://github.com/O4bit/AsteriaAPI.git
 cd AsteriaAPI
 npm install
-cargo install worker-build --version 0.1.5
 rustup target add wasm32-unknown-unknown
-npm run dev
+cargo install worker-build --version 0.1.14
+npm run dev # local Worker
 ```
 
-Configure the D1 database in `wrangler.toml` and set `NASA_API_KEY` with `wrangler secret put NASA_API_KEY` before deploying with `npm run deploy`.
+Configure D1 in `wrangler.toml`, set `NASA_API_KEY` with `wrangler secret put NASA_API_KEY`, then deploy with `npm run deploy`.
 
 ## Safeguards
 
-- D1 response caching and a per-IP limit of 100 requests per hour
-- Upstream host allowlists, input validation, and retry handling
-- Consistent JSON errors and security response headers
+- D1 caching; 100 requests per IP per hour
+- Upstream host allowlists, validation, retries, JSON errors, and security headers
 
-Run `cargo fmt -- --check`, `cargo clippy`, and `cargo test` before submitting changes. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) before contributing or reporting a vulnerability.
 
 ## License
 
