@@ -131,7 +131,7 @@ Edit the Node.js setup step:
 - name: Setup Node.js
   uses: actions/setup-node@v4
   with:
-    node-version: '20'  # Change to desired version
+    node-version: '22'  # Change to desired version
 ```
 
 ### Add Notification
